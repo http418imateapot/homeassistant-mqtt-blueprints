@@ -80,6 +80,22 @@ sequenceDiagram
 
 失敗工作以 `actions/upload-artifact` 上傳專用目錄，保留 14 天。重跑以不同嘗試編號區分。若啟動前失敗，只能保存已產生的紀錄。執行器遭強制終止或整次執行被取消時，不保證日誌可上傳。勿加入真實裝置資料、憑證或整份 Home Assistant 設定。
 
+## 發布與版本驗證
+
+Git 預設會將行首的 `#` 視為註解，造成註解標籤在建立時就遺失 Markdown 標題。從已損毀的標籤讀取正文無法還原原稿。新流程由 [release.py](../tools/release.py) 在建立標籤時保留原文，並在每次傳遞後檢查內容。
+
+| 階段 | 驗證與失敗處理 |
+|---|---|
+| 準備 | `VERSION` 為無前導零的穩定版 `MAJOR.MINOR.PATCH`，上傳器只有一個相同的 `sw_version`。有未提交的追蹤檔變更時停止。 |
+| 本機標籤 | `tag --notes-file` 讀取 UTF-8 原稿，移除檔頭 BOM 並統一換行為 LF。首個非空行須為 Markdown 標題，另須有正文。用 `git tag -a --cleanup=verbatim -F -` 建立 `v<版本>`，保留標題、空白與程式碼。讀回完整註解並排除 Git 簽章，逐字比對。既有標籤不覆寫。 |
+| 標籤檢查 | `check vX.Y.Z` 比對版本、註解標籤型別、目標提交與 HEAD，拒絕輕量標籤及缺少標題或正文的註解。遠端無法取得本機原稿，原稿比對必須在建標籤時完成。 |
+| GitHub 草稿 | [Release workflow](../.github/workflows/release.yml) 按 Git ref 排序執行。標籤檢查通過且無同名草稿或正式版本後，透過 `gh release create --draft --verify-tag --notes-file -` 傳入完整註解與兩份 YAML。讀回版本、標題、草稿狀態、正文及附件 SHA-256。內容不符時不公開，保留草稿供排查。 |
+| 正式發布 | 只發布已驗證的草稿 ID，設為 Latest。再次讀回並核對同一 ID、正式狀態、全文與附件。若公開後才發現差異，工作失敗並回報，禁止自動改寫、刪除或移動標籤。 |
+
+正文比較只統一換行格式，保留 Markdown 的空行、行尾空白、標題層級與程式碼。失敗時先確認草稿是否已建立，避免盲目重跑。歷史版本沿用既有標籤及 Release，本流程不做回填。
+
+[發布回歸測試](../tests/test_release.py) 由 Blueprint CI 的 pytest 工作執行。測試使用一次性 Git 儲存庫重現標題遺失並驗證往返內容，以模擬 GitHub 回應檢查草稿與正式發布的成功和失敗路徑。Docker 測試另核對實際 Discovery 訊息的 `origin.sw_version`。
+
 ## 驗收與依據
 
 [Docker 端對端測試](../tests/docker_e2e.py) 將兩份本機 YAML 複製到全新容器的 `/config/blueprints/automation/lab/`，以 `use_blueprint` 建立自動化。兩容器共用獨立內部網路的網路命名空間，以 127.0.0.1 通訊，不發布主機連接埠。測試預先建立暫用 MQTT 設定項目，升級 Core 時須核對儲存格式。可用 `--ha` 和 `--broker` 指定已拉取的映像版本。

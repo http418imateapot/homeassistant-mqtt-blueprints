@@ -14,7 +14,7 @@
 
 ```sh
 python -m pip install -r requirements.txt
-python -m py_compile tools/check_blueprints.py tests/docker_e2e.py
+python -m py_compile tools/check_blueprints.py tools/release.py tests/docker_e2e.py
 python tools/check_blueprints.py
 python -m yamllint -c .yamllint mqtt_telemetry_uploader.yaml mqtt_command_receiver.yaml .github/release.yml .github/workflows/blueprint-ci.yml .github/workflows/release.yml
 python -m pytest -q tests -W error
@@ -29,4 +29,9 @@ git -c core.whitespace=cr-at-eol diff --check
 
 ## 交付
 
-未經明確要求不提交、推送、建立標籤或發布。版本由 VERSION 管理，建立標籤前一併更新上傳器的 sw_version 並確認 CI 通過。使用帶有發布說明的註解標籤 vMAJOR.MINOR.PATCH。發布流程核對版本後附上兩份 YAML，不回寫 main。勿在一般調修中修改發布身分或版本。
+未經明確要求不提交、推送、建立標籤或發布。勿在一般調修中修改發布身分或版本。
+
+- 修改發布流程時執行 `python -m pytest -q tests/test_release.py -W error`、完整測試和 `actionlint .github/workflows/release.yml`。故障案例只用暫存 Git 儲存庫與模擬 GitHub 回應，禁止重跑歷史發布來測試。
+- 發布前核對 Git 身分及 GitHub noreply，確認 `VERSION`、上傳器 `sw_version` 與預定標籤相符，工作區乾淨且該提交的 CI 已通過。將 UTF-8 Markdown 原稿放在儲存庫外。
+- 用 `python tools/release.py tag --notes-file ../notes.md` 建立本機註解標籤，再執行 `python tools/release.py check vX.Y.Z`。禁止以預設清理模式的 `git tag -F` 代替。只推送已核對的新標籤。
+- 由 Release workflow 驗證草稿、發布及讀回核對。失敗時保留現場，回報失敗階段、標籤、提交、草稿或 Release 狀態。不得強推標籤、覆寫已發布版本或跳過檢查。

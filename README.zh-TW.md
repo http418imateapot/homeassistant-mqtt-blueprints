@@ -53,6 +53,21 @@ python -u tests/docker_e2e.py --log-dir mqtt-logs
 
 提交變更時請附回歸測試、執行結果和相容性影響，並依 [AGENTS.md](AGENTS.md) 更新相關契約。實機驗收見 [SDD](docs/SDD.md)。
 
+## 準備正式版本
+
+同步更新 `VERSION` 和上傳器的 `origin.sw_version`，提交後確認該次 CI 通過。在儲存庫外以 UTF-8 撰寫發布說明，首行使用 Markdown 標題，例如 `## 升級指南`，並在下方撰寫正文。
+
+在乾淨的工作區為**尚未發布的新版本**執行下列指令。請將 `vX.Y.Z` 換成 `v` 加上 `VERSION` 的內容。
+
+```sh
+python tools/release.py tag --notes-file ../notes.md
+python tools/release.py check vX.Y.Z
+```
+
+第一個指令以 `--cleanup=verbatim` 建立本機註解標籤，並將內容與原稿逐字比對。兩個指令都不會推送。Git 預設的清理行為可能移除 Markdown 標題。確認檢查通過且已獲發布授權後，再執行 `git push origin refs/tags/vX.Y.Z`。
+
+[發布流程](.github/workflows/release.yml) 會在草稿階段和正式發布後，分別核對說明全文、版本與兩份 YAML 的摘要。失敗時先檢查日誌及草稿，不要移動已發布的標籤。詳見 [SDD](docs/SDD.md#發布與版本驗證)。
+
 ## 授權
 
 [Apache License 2.0](LICENSE)
