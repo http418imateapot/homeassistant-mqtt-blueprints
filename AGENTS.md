@@ -29,4 +29,4 @@ git -c core.whitespace=cr-at-eol diff --check
 
 ## 交付
 
-未經明確要求不提交、推送、建立標籤或發布。版本由 VERSION 管理，發布流程會同步上傳器的 sw_version。勿在一般調修中修改發布身分或版本。
+未經明確要求不提交、推送、建立標籤或發布。版本由 VERSION 管理，建立標籤前一併更新上傳器的 sw_version 並確認 CI 通過。使用帶有發布說明的註解標籤 vMAJOR.MINOR.PATCH。發布流程核對版本後附上兩份 YAML，不回寫 main。勿在一般調修中修改發布身分或版本。

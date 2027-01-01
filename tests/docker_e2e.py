@@ -399,6 +399,8 @@ def exercise(broker, ha, trace):
         retained = docker("exec", broker, "mosquitto_sub", "-t", topic, "-C", "1",
                           "-W", "5", "-F", "%r %p")
         config = json.loads(retained[2:])
+        if config["origin"]["sw_version"] != (ROOT / "VERSION").read_text(encoding="utf-8").strip():
+            raise RuntimeError(f"Discovery version mismatch on {topic}")
         expected = dict(extra, default_entity_id=f"{component}.{key}", unique_id="mqtt_bridge_" + key)
         if not retained.startswith("1 ") or any(config.get(k) != v for k, v in expected.items()):
             raise RuntimeError(retained)

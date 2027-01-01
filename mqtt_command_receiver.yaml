@@ -79,7 +79,7 @@ blueprint:
     v1_deprecation_timeline:
       name: Schema v1 Deprecation Timeline (display)
       description: Timeline string shown in deprecation warning logs.
-      default: "2026-12-31 (remove in next major release)"
+      default: "No removal date set"
       selector:
         text:
 

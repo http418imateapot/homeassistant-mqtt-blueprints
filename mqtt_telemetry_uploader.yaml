@@ -252,7 +252,7 @@ action:
                         },
                         origin={
                           'name': 'homeassistant-mqtt-blueprints',
-                          'sw_version': '2.3.0'
+                          'sw_version': '3.0.0'
                         }
                       ) | tojson }}
 
