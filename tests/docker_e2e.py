@@ -420,6 +420,22 @@ def exercise(broker, ha, trace):
     exercise_rooms(ha, publish, records, wait_for)
 
 
+def wait_for_broker(broker, timeout=30):
+    """Wait for a QoS 1 acknowledgement before starting the trace subscriber."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            docker("exec", broker, "mosquitto_pub", "-h", "127.0.0.1", "-q", "1",
+                   "-t", "lab/ready", "-m", "ping", timeout=4)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Mosquitto did not acknowledge the startup probe") from error
+            time.sleep(0.5)
+        else:
+            print("PASS Mosquitto acknowledged startup probe", flush=True)
+            return
+
+
 def save_log(container, destination):
     # Docker forwards container stderr separately. Capture both streams before rm.
     with destination.open("xb") as output:
@@ -457,6 +473,7 @@ def main():
 
         create(broker, tag, args.broker, "mosquitto.log")
         docker("start", broker)
+        wait_for_broker(broker)
         create(ha, "container:" + broker, args.ha, "home-assistant.log")
         docker("cp", str(path) + "/.", ha + ":/config")
         try:

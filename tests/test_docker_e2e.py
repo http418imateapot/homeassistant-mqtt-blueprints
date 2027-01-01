@@ -8,13 +8,34 @@ import pytest
 import docker_e2e as e2e
 
 
+def test_broker_startup_race(monkeypatch):
+    publish = Mock(side_effect=[subprocess.CalledProcessError(1, "docker"),
+                                subprocess.TimeoutExpired("docker", 4), ""])
+    monkeypatch.setattr(e2e, "docker", publish)
+    monkeypatch.setattr(e2e.time, "sleep", Mock())
+    e2e.wait_for_broker("broker")
+    assert publish.call_count == 3
+    for call in publish.call_args_list:
+        assert call.args[:3] == ("exec", "broker", "mosquitto_pub")
+        assert call.args[call.args.index("-q") + 1] == "1"
+        assert call.args[call.args.index("-t") + 1] == "lab/ready"
+
+
+def test_broker_startup_timeout(monkeypatch):
+    error = subprocess.CalledProcessError(1, "docker")
+    monkeypatch.setattr(e2e, "docker", Mock(side_effect=error))
+    with pytest.raises(TimeoutError, match="Mosquitto") as failure:
+        e2e.wait_for_broker("broker", timeout=0)
+    assert failure.value.__cause__ is error
+
+
 @pytest.mark.parametrize("failure", ["test", "broker-start", "interrupt", "log"])
 def test_logs_precede_removal(tmp_path, monkeypatch, failure):
     logs = tmp_path / "logs"
     monkeypatch.setattr(sys, "argv", ["docker_e2e.py", "--log-dir", str(logs)])
     calls = []
 
-    def docker(*args):
+    def docker(*args, timeout=60):
         if args[:2] == ("network", "rm"):
             calls.append("remove network")
         elif args[0] == "rm":
