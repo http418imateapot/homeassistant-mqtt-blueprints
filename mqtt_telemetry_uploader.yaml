@@ -43,7 +43,7 @@ blueprint:
         entity:
           multiple: true
           filter:
-            domain: light
+            - domain: light
 
     switch_entities:
       name: "[SWITCH] Entities"
@@ -52,7 +52,7 @@ blueprint:
         entity:
           multiple: true
           filter:
-            domain: switch
+            - domain: switch
 
     sensor_entities:
       name: "[SENSOR] Entities"
@@ -61,7 +61,7 @@ blueprint:
         entity:
           multiple: true
           filter:
-            domain: sensor
+            - domain: sensor
 
     binary_sensor_entities:
       name: "[BINARY_SENSOR] Entities"
@@ -70,7 +70,7 @@ blueprint:
         entity:
           multiple: true
           filter:
-            domain: binary_sensor
+            - domain: binary_sensor
 
     climate_entities:
       name: "[CLIMATE] Entities"
@@ -79,7 +79,7 @@ blueprint:
         entity:
           multiple: true
           filter:
-            domain: climate
+            - domain: climate
 
     cover_entities:
       name: "[COVER] Entities"
@@ -88,7 +88,7 @@ blueprint:
         entity:
           multiple: true
           filter:
-            domain: cover
+            - domain: cover
 
     fan_entities:
       name: "[FAN] Entities"
@@ -97,7 +97,7 @@ blueprint:
         entity:
           multiple: true
           filter:
-            domain: fan
+            - domain: fan
 
     lock_entities:
       name: "[LOCK] Entities"
@@ -106,7 +106,7 @@ blueprint:
         entity:
           multiple: true
           filter:
-            domain: lock
+            - domain: lock
 
 mode: parallel
 max: 20
@@ -123,7 +123,7 @@ variables:
   _covers: !input cover_entities
   _fans: !input fan_entities
   _locks: !input lock_entities
-  _qos: "1"
+  _qos: 1
   _retain: false
   _discovery_retain: true
   _all_entities: >
@@ -185,15 +185,7 @@ action:
             _state_topic: "{{ _base_topic }}/telemetry/{{ _domain }}"
             _availability_topic: "{{ _base_topic }}/telemetry/availability"
             _entity_name: "{{ state_attr(_entity_id, 'friendly_name') | default(_entity_id, true) }}"
-            _unit: "{{ state_attr(_entity_id, 'unit_of_measurement') | default(none, true) }}"
-            _discovery_component: >
-              {% if _domain == 'binary_sensor' %}
-                binary_sensor
-              {% elif _domain in ['sensor', 'light', 'switch', 'climate', 'cover', 'fan', 'lock'] %}
-                sensor
-              {% else %}
-                {{ '' }}
-              {% endif %}
+            _discovery_component: "{{ 'binary_sensor' if _domain == 'binary_sensor' else 'sensor' }}"
             _metric_name: "{{ 'hvac_mode' if _domain == 'climate' else 'state' }}"
             _discovery_topic: >
               {% if _discovery_component != '' %}
@@ -215,52 +207,54 @@ action:
                     retain: "{{ _discovery_retain }}"
                     topic: "{{ _discovery_topic }}"
                     payload: >
-                      {% if _domain == 'sensor' and _unit is not none and (_unit | string) not in ['none', 'None', ''] %}
-                        {{ {
-                          'name': _entity_name,
-                          'unique_id': ('mqtt_bridge_' ~ _entity_id | replace('.', '_')),
-                          'state_topic': _state_topic,
-                          'availability_topic': _availability_topic,
-                          'payload_available': 'online',
-                          'payload_not_available': 'offline',
-                          'value_template': "{{ (value_json.telemetries | selectattr('entity','equalto','" ~ _entity_id ~ "') | selectattr('name','equalto','" ~ _metric_name ~ "') | map(attribute='value') | list | first) }}",
-                          'json_attributes_topic': _capability_topic,
-                          'unit_of_measurement': (_unit | string),
-                          'device': {
-                            'identifiers': ['mqtt_bridge_homeassistant'],
-                            'name': 'MQTT Bridge Home Assistant',
-                            'manufacturer': 'homeassistant-mqtt-blueprints',
-                            'model': 'universal-local-first-bridge'
-                          },
-                          'origin': {
-                            'name': 'homeassistant-mqtt-blueprints',
-                            'sw_version': '2.3.0'
-                          },
-                          'object_id': (_domain ~ '_' ~ _object_id)
-                        } | tojson }}
-                      {% else %}
-                        {{ {
-                          'name': _entity_name,
-                          'unique_id': ('mqtt_bridge_' ~ _entity_id | replace('.', '_')),
-                          'state_topic': _state_topic,
-                          'availability_topic': _availability_topic,
-                          'payload_available': 'online',
-                          'payload_not_available': 'offline',
-                          'value_template': "{{ (value_json.telemetries | selectattr('entity','equalto','" ~ _entity_id ~ "') | selectattr('name','equalto','" ~ _metric_name ~ "') | map(attribute='value') | list | first) }}",
-                          'json_attributes_topic': _capability_topic,
-                          'device': {
-                            'identifiers': ['mqtt_bridge_homeassistant'],
-                            'name': 'MQTT Bridge Home Assistant',
-                            'manufacturer': 'homeassistant-mqtt-blueprints',
-                            'model': 'universal-local-first-bridge'
-                          },
-                          'origin': {
-                            'name': 'homeassistant-mqtt-blueprints',
-                            'sw_version': '2.3.0'
-                          },
-                          'object_id': (_domain ~ '_' ~ _object_id)
-                        } | tojson }}
+                      {% set extra = namespace(fields={}) %}
+                      {% if _domain in ['sensor', 'binary_sensor'] %}
+                        {% set dc = state_attr(_entity_id, 'device_class') %}
+                        {% if dc is string and dc %}
+                          {% set extra.fields = dict(device_class=dc) %}
+                        {% endif %}
+                        {% if _domain == 'binary_sensor' %}
+                          {% set extra.fields = dict(extra.fields, payload_on='on', payload_off='off') %}
+                        {% elif dc == 'enum' %}
+                          {% set options = state_attr(_entity_id, 'options') %}
+                          {% if options is sequence and options is not string and options is not mapping
+                                and options and options | reject('string') | list | length == 0 %}
+                            {% set extra.fields = dict(extra.fields, options=options | list) %}
+                          {% else %}
+                            {% set extra.fields = {} %}
+                          {% endif %}
+                        {% else %}
+                          {% set sc = state_attr(_entity_id, 'state_class') %}
+                          {% set unit = state_attr(_entity_id, 'unit_of_measurement') %}
+                          {% if sc is string and sc %}
+                            {% set extra.fields = dict(extra.fields, state_class=sc) %}
+                          {% endif %}
+                          {% if unit is string and unit %}
+                            {% set extra.fields = dict(extra.fields, unit_of_measurement=unit) %}
+                          {% endif %}
+                        {% endif %}
                       {% endif %}
+                      {{ dict(extra.fields,
+                        name=_entity_name,
+                        unique_id=('mqtt_bridge_' ~ _entity_id | replace('.', '_')),
+                        default_entity_id=(_discovery_component ~ '.' ~ _domain ~ '_' ~ _object_id),
+                        state_topic=_state_topic,
+                        availability_topic=_availability_topic,
+                        payload_available='online',
+                        payload_not_available='offline',
+                        value_template="{{ (value_json.telemetries | selectattr('entity','equalto','" ~ _entity_id ~ "') | selectattr('name','equalto','" ~ _metric_name ~ "') | map(attribute='value') | first | default(this.state if this is defined else '')) }}",
+                        json_attributes_topic=_capability_topic,
+                        device={
+                          'identifiers': ['mqtt_bridge_homeassistant'],
+                          'name': 'MQTT Bridge Home Assistant',
+                          'manufacturer': 'homeassistant-mqtt-blueprints',
+                          'model': 'universal-local-first-bridge'
+                        },
+                        origin={
+                          'name': 'homeassistant-mqtt-blueprints',
+                          'sw_version': '2.3.0'
+                        }
+                      ) | tojson }}
 
                 - service: mqtt.publish
                   data:
@@ -325,7 +319,7 @@ action:
 
   - service: system_log.write
     data:
-      level: warning
+      level: debug
       message: >
         [MQTT_Bridge] grouped entities count={{ _groups_json | count }}
 
@@ -340,7 +334,7 @@ action:
             _publish_group: >
               {% set entities_in_group = _group['items'] | map(attribute='entity') | list %}
               {{ trigger.id == 'heartbeat' or (trigger.id == 'state_changed' and trigger.entity_id in entities_in_group) }}
-            _telemetries_json: >
+            _telemetries: >
               {% set ns = namespace(items = []) %}
               {% for i in _items %}
                 {% set friendly_name = state_attr(i.entity, 'friendly_name') | default(i.entity, true) | string %}
@@ -352,7 +346,7 @@ action:
                     'name': 'state',
                     'value': (
                       none if state in ['none', 'unavailable', 'unknown', None]
-                      else (parsed if i.domain == 'sensor' and parsed is not none else state)
+                      else (parsed if i.domain == 'sensor' and state_attr(i.entity, 'device_class') != 'enum' and parsed is not none else state)
                     ),
                     'entity': i.entity,
                     'friendly_name': friendly_name,
@@ -431,7 +425,7 @@ action:
                   {% endif %}
                 {% endif %}
               {% endfor %}
-              {{ ns.items | tojson }}
+              {{ ns.items }}
 
         - choose:
             - conditions:
@@ -449,7 +443,7 @@ action:
                         'area': _area,
                         'trigger_reason': trigger.id,
                         'sample_type': ('heartbeat' if trigger.id == 'heartbeat' else 'event'),
-                        'telemetries': (_telemetries_json | from_json)
+                        'telemetries': _telemetries
                       } | tojson }}
 
   - service: mqtt.publish

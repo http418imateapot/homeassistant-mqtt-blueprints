@@ -109,59 +109,63 @@ action:
             id: mqtt_command
         sequence:
           - variables:
-              _payload: "{{ trigger.payload_json | default({}, true) }}"
-              _is_mapping: "{{ _payload is mapping }}"
+              _payload: "{{ trigger.payload_json if trigger.payload_json is mapping else {} }}"
+              _is_mapping: "{{ trigger.payload_json is mapping }}"
               _payload_len: "{{ trigger.payload | default('', true) | string | length }}"
-              _schema: "{{ _payload.schema | default('v1', true) | string | lower }}"
+              _schema: "{{ _payload.schema | default('v1') | string | lower }}"
               _service: "{{ _payload.service | default('', true) | string | lower }}"
-              _target: "{{ _payload.target | default({}, true) }}"
-              _data: "{{ _payload.data | default({}, true) }}"
+              _target: "{{ _payload.target | default(none) }}"
+              _data: "{{ _payload.data | default(none) }}"
               _selected_domains: "{{ _command_domains | map('lower') | list }}"
-              _service_parts: "{{ _service.split('.') if ('.' in _service) else [] }}"
-              _service_valid: "{{ _service_parts | length == 2 }}"
-              _service_domain: "{{ (_service_parts[0] if (_service_parts | length == 2) else '') }}"
-              _service_domain_allowed: "{{ 'all' in _selected_domains or _service_domain in _selected_domains }}"
-              _target_entity_ids: >
-                {% set entity_ids = _target.entity_id | default([], true) %}
-                {% if entity_ids is string %}
-                  {{ [entity_ids] }}
-                {% elif entity_ids is sequence %}
-                  {{ entity_ids | list }}
-                {% else %}
-                  {{ [] }}
-                {% endif %}
-              _target_area_ids: >
-                {% set area_ids = _target.area_id | default([], true) %}
-                {% if area_ids is string %}
-                  {{ [area_ids] }}
-                {% elif area_ids is sequence %}
-                  {{ area_ids | list }}
-                {% else %}
-                  {{ [] }}
-                {% endif %}
-              _target_domains_match: >
-                {% if _target_entity_ids | length > 0 %}
-                  {% set ns = namespace(ok=true) %}
-                  {% for entity_id in _target_entity_ids %}
-                    {% set domain = (entity_id.split('.')[0]) if ('.' in entity_id) else '' %}
-                    {% if domain != _service_domain %}
+              _service_valid: >
+                {{ _service is string and _service is match('^[a-z0-9_]+[.][a-z0-9_]+\\Z') }}
+              _service_domain: "{{ _service.split('.')[0] if _service_valid else '' }}"
+              _service_domain_allowed: >
+                {{ _service_domain in ['climate', 'cover', 'fan', 'light', 'lock', 'switch']
+                   and ('all' in _selected_domains or _service_domain in _selected_domains) }}
+              _data_valid: >
+                {{ _payload.data is mapping and _data is mapping
+                   and not (['entity_id', 'area_id', 'device_id', 'floor_id', 'label_id', 'exclude']
+                            | select('in', _data) | list) }}
+              _target_valid: >
+                {% set ns = namespace(ok=false) %}
+                {% if _payload.target is mapping and _target is mapping and _target %}
+                  {% set ns.ok = true %}
+                  {% for key, value in _target.items() %}
+                    {% set ids = [value] if value is string else value %}
+                    {% if key not in ['entity_id', 'area_id'] or not ids
+                          or ids is not sequence or ids is mapping or ids | reject('string') | list %}
                       {% set ns.ok = false %}
+                    {% else %}
+                      {% for id in ids %}
+                        {% if not id | trim or id != id | trim or ',' in id
+                              or (key == 'entity_id' and not id is match('^[a-z0-9_]+[.][a-z0-9_]+\\Z')) %}
+                          {% set ns.ok = false %}
+                        {% endif %}
+                      {% endfor %}
                     {% endif %}
                   {% endfor %}
-                  {{ ns.ok }}
-                {% elif _target_area_ids | length > 0 %}
-                  {% set ns = namespace(ok=false) %}
-                  {% for area in _target_area_ids %}
-                    {% for e in area_entities(area) %}
-                      {% if (e.split('.')[0]) == _service_domain %}
-                        {% set ns.ok = true %}
-                      {% endif %}
-                    {% endfor %}
-                  {% endfor %}
-                  {{ ns.ok }}
-                {% else %}
-                  true
                 {% endif %}
+                {{ ns.ok }}
+              _target_entity_ids: >
+                {% set ids = _target.get('entity_id', []) if _target_valid else [] %}
+                {{ [ids] if ids is string else ids }}
+              _target_area_ids: >
+                {% set ids = _target.get('area_id', []) if _target_valid else [] %}
+                {{ [ids] if ids is string else ids }}
+              _target_domains_match: >
+                {% set ns = namespace(ok=true) %}
+                {% for entity in _target_entity_ids %}
+                  {% if entity.split('.')[0] != _service_domain %}
+                    {% set ns.ok = false %}
+                  {% endif %}
+                {% endfor %}
+                {% for area in _target_area_ids %}
+                  {% if not area_entities(area) | select('match', '^' ~ _service_domain ~ '[.]') | list %}
+                    {% set ns.ok = false %}
+                  {% endif %}
+                {% endfor %}
+                {{ ns.ok }}
               _entity_areas_allowed: >
                 {% set ns = namespace(ok=true) %}
                 {% for entity_id in _target_entity_ids %}
@@ -171,28 +175,21 @@ action:
                   {% endif %}
                 {% endfor %}
                 {{ ns.ok }}
-              _scope_has_entities: "{{ _target_entity_ids | length > 0 }}"
-              _scope_area_allowed: >
-                {% if _all_command_areas or (_command_areas | length == 0) %}
-                  true
-                {% elif _target_area_ids | length > 0 %}
-                  {{ (_target_area_ids | select('in', _command_areas) | list | length) == (_target_area_ids | length) }}
-                {% else %}
-                  false
-                {% endif %}
-              _target_scope_allowed: "{{ (_entity_areas_allowed if _scope_has_entities else _scope_area_allowed) }}"
+              _target_scope_allowed: >
+                {{ _entity_areas_allowed and (_all_command_areas or not _command_areas
+                   or not (_target_area_ids | reject('in', _command_areas) | list)) }}
               _v2_allowed: >
                 {{
                   _is_mapping
                   and _schema == 'v2'
-                  and (_target is mapping)
-                  and (_data is mapping)
+                  and _target_valid
+                  and _data_valid
                   and _service_valid
                   and _service_domain_allowed
                   and _target_domains_match
                   and _target_scope_allowed
                 }}
-              _v1_payload_mapping: "{{ _is_mapping and _schema != 'v2' }}"
+              _v1_payload_mapping: "{{ _is_mapping and _schema == 'v1' }}"
 
           - service: system_log.write
             data:
@@ -225,7 +222,7 @@ action:
                       message: >
                         [MQTT_Bridge] rejected schema=v2 command. service={{ _service }}, service_valid={{ _service_valid }},
                         service_domain_allowed={{ _service_domain_allowed }}, target_domains_match={{ _target_domains_match }},
-                        target_scope_allowed={{ _target_scope_allowed }}, target_is_mapping={{ _target is mapping }}, data_is_mapping={{ _data is mapping }}
+                        target_scope_allowed={{ _target_scope_allowed }}, target_valid={{ _target_valid }}, data_valid={{ _data_valid }}
 
               - conditions:
                   - condition: template
@@ -239,7 +236,9 @@ action:
                         Migrate to schema v2 (service,target,data). Planned removal: {{ _v1_deprecation_timeline }}
 
                   - variables:
-                      kv_pairs: "{{ _payload | dictsort }}"
+                      kv_pairs: >
+                        {{ _payload | dictsort | selectattr('0', 'match', '^[a-z0-9_]+[.][a-z0-9_]+\\Z')
+                           | selectattr('1', 'mapping') | list }}
                       parsed_keys: "{{ kv_pairs | map(attribute=0) | list }}"
 
                   - service: system_log.write
@@ -259,8 +258,8 @@ action:
                             area_allowed: "{{ _all_command_areas or (_command_areas | length == 0) or (entity_area_id in _command_areas) }}"
                             domain_allowed: "{{ 'all' in _selected_domains or domain in _selected_domains }}"
                             dispatch_allowed: "{{ area_allowed and domain_allowed }}"
-                            power_cmd: "{{ data_map.switch | default(data_map.power, true) | string | lower }}"
-                            hvac_cmd: "{{ data_map.mode | default(data_map.hvac_mode, true) | string | lower }}"
+                            power_cmd: "{{ data_map.switch | default(data_map.power | default(''), true) | string | lower }}"
+                            hvac_cmd: "{{ data_map.mode | default(data_map.hvac_mode | default(''), true) | string | lower }}"
 
                         - choose:
                             - conditions:
@@ -426,10 +425,10 @@ action:
 
               - conditions:
                   - condition: template
-                    value_template: "{{ not _is_mapping }}"
+                    value_template: "{{ not _is_mapping or _schema not in ['v1', 'v2'] }}"
                 sequence:
                   - service: system_log.write
                     data:
                       level: debug
                       message: >
-                        [MQTT_Bridge] payload_json is not an object, skip.
+                        [MQTT_Bridge] invalid payload object or schema, skip.

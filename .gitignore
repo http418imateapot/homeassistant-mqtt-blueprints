@@ -65,6 +65,7 @@ __pycache__/
 .env
 
 # Test and notebook artifacts
+/mqtt-logs/
 .pytest_cache/
 .pytest-tmp/
 .notebook-output/
