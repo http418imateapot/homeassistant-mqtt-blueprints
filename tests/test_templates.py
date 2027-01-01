@@ -121,6 +121,7 @@ def test_discovery(env, uploader, domain, attrs, fields):
                       _base_topic="test", _discovery_prefix="ha")
     template = seq[1]["choose"][0]["sequence"][0]["data"]["payload"]
     config = json.loads(env.from_string(template).render(ctx))
+    assert config["origin"]["sw_version"] == (UPLOADER.parent / "VERSION").read_text().strip()
     component = "binary_sensor" if domain == "binary_sensor" else "sensor"
     assert config["default_entity_id"] == f"{component}.{domain}_a"
     assert config["unique_id"] == f"mqtt_bridge_{domain}_a"

@@ -53,6 +53,21 @@ On failure, open the run summary and download the failed job’s artifact under 
 
 Include regression tests, results and compatibility impact with changes. Follow [AGENTS.md](AGENTS.md) and the [SDD](docs/SDD.md) for contract updates and live checks.
 
+## Preparing a stable release
+
+Update `VERSION` and the uploader’s `origin.sw_version` together. Commit both and wait for CI on that commit. Write UTF-8 notes outside the repository, starting with a Markdown heading such as `## Upgrade guide` followed by a substantive paragraph.
+
+From a clean checkout, run these commands for a **new** version. Replace `vX.Y.Z` with `v` followed by the value in `VERSION`.
+
+```sh
+python tools/release.py tag --notes-file ../notes.md
+python tools/release.py check vX.Y.Z
+```
+
+The first command creates a local annotated tag using `--cleanup=verbatim` and compares it with the original notes. Neither command pushes. Git’s default cleanup can remove Markdown headings. After verification and release approval, run `git push origin refs/tags/vX.Y.Z`.
+
+The [release workflow](.github/workflows/release.yml) checks the draft’s full text, version and both YAML digests before publishing and again afterward. If verification fails, inspect the log and any draft before retrying. Never move a published tag. See [release checks](docs/SDD.md#發布與版本驗證).
+
 ## License
 
 [Apache License 2.0](LICENSE)
