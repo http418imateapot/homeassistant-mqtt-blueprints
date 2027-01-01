@@ -31,11 +31,11 @@ def run(config, base_topic: str, discovery_prefix: str, seconds: float) -> bool:
             capability_count += 1
             print(f"  capability {payload['entity']}: write schema={payload['write_contract'].get('schema')}")
         else:
-            required = {"unique_id", "state_topic", "availability_topic", "value_template", "object_id"}
+            required = {"unique_id", "state_topic", "availability_topic", "value_template", "default_entity_id"}
             if not required <= payload.keys():
                 raise LabError(f"Discovery payload on {message.topic} is missing {sorted(required - payload.keys())}")
             discovery_count += 1
-            print(f"  discovery {payload['object_id']}: state_topic={payload['state_topic']}")
+            print(f"  discovery {payload['default_entity_id']}: state_topic={payload['state_topic']}")
         if not message.retained:
             raise LabError(f"Metadata delivered on {message.topic} was not marked retained")
     if discovery_count == 0 or capability_count == 0:

@@ -3,13 +3,15 @@ name: Blueprint CI
 on:
   workflow_dispatch:
   pull_request:
-    branches:
-      - main
-      - develop
     paths:
       - 'mqtt_*.yaml'
       - 'README.md'
-      - 'CHANGELOG.md'
+      - 'README.zh-TW.md'
+      - 'AGENTS.md'
+      - 'docs/SDD.md'
+      - 'tests/**'
+      - 'tools/**'
+      - 'requirements.txt'
       - 'VERSION'
       - '.github/release.yml'
       - '.github/workflows/blueprint-ci.yml'
@@ -17,43 +19,107 @@ on:
       - '.yamllint'
   push:
     branches:
-      - main
-      - develop
+      - '**'
     paths:
       - 'mqtt_*.yaml'
       - 'README.md'
-      - 'CHANGELOG.md'
+      - 'README.zh-TW.md'
+      - 'AGENTS.md'
+      - 'docs/SDD.md'
+      - 'tests/**'
+      - 'tools/**'
+      - 'requirements.txt'
       - 'VERSION'
       - '.github/release.yml'
       - '.github/workflows/blueprint-ci.yml'
       - '.github/workflows/release.yml'
       - '.yamllint'
 
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   validate-blueprints:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
 
       - name: Install tools
         run: |
-          python -m pip install --upgrade pip
-          pip install pyyaml yamllint
+          mkdir "$RUNNER_TEMP/validation"
+          python -m pip install -r requirements.txt 2>&1 | tee "$RUNNER_TEMP/validation/install.log"
 
       - name: Lint YAML
         run: |
-          yamllint -c .yamllint mqtt_telemetry_uploader.yaml mqtt_command_receiver.yaml .github/release.yml .github/workflows/blueprint-ci.yml .github/workflows/release.yml
+          python -m yamllint -c .yamllint mqtt_telemetry_uploader.yaml mqtt_command_receiver.yaml \
+            .github/release.yml .github/workflows/blueprint-ci.yml .github/workflows/release.yml \
+            2>&1 | tee "$RUNNER_TEMP/validation/yamllint.log"
 
       - name: Check Python syntax
-        run: |
-          python -m py_compile tools/check_blueprints.py
+        run: python -m py_compile tools/check_blueprints.py tests/docker_e2e.py 2>&1 | tee "$RUNNER_TEMP/validation/compile.log"
 
       - name: Validate blueprint structure
+        run: python tools/check_blueprints.py 2>&1 | tee "$RUNNER_TEMP/validation/structure.log"
+
+      - name: Test blueprint contracts and templates
         run: |
-          python ./tools/check_blueprints.py
+          python -m pytest -q tests -W error --junitxml="$RUNNER_TEMP/validation/pytest.xml" \
+            2>&1 | tee "$RUNNER_TEMP/validation/pytest.log"
+
+      - name: Save validation failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: validation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation/
+          retention-days: 14
+
+  docker-mqtt-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Pull official MQTT test images
+        timeout-minutes: 45
+        run: |
+          mkdir "$RUNNER_TEMP/mqtt-e2e"
+          log="$RUNNER_TEMP/mqtt-e2e/images.log"
+          docker version 2>&1 | tee "$log"
+          docker pull ghcr.io/home-assistant/home-assistant:stable 2>&1 | tee -a "$log"
+          docker pull eclipse-mosquitto:latest 2>&1 | tee -a "$log"
+
+      - name: Run isolated MQTT regression
+        run: |
+          logs="$RUNNER_TEMP/mqtt-e2e"
+          timeout --signal=INT --kill-after=90s 10m python -u tests/docker_e2e.py \
+            --log-dir "$logs/containers" 2>&1 | tee "$logs/test.log"
+
+      - name: Save MQTT failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: mqtt-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mqtt-e2e/
+          retention-days: 14
